@@ -11,11 +11,15 @@
 
         <!-- Top controls -->
         <StackPanel Orientation="Horizontal" Margin="10" Grid.Row="0" VerticalAlignment="Center">
-            <TextBlock Text="Controller:" Foreground="White" VerticalAlignment="Center" Margin="0,0,5,0"/>
-            <ComboBox x:Name="ControllerSelect" Width="150" Margin="0,0,20,0" DropDownOpened="ControllerSelect_DropDownOpened"/>
-            <TextBlock Text="Stick:" Foreground="White" VerticalAlignment="Center" Margin="0,0,5,0"/>
-            <ComboBox x:Name="StickSelect" Width="100"/>
+            <TextBlock Text="Controller:" Foreground="White" VerticalAlignment="Center"/>
+            <ComboBox x:Name="ControllerSelect" Width="170" DropDownOpened="ControllerSelect_DropDownOpened"/>
+
+            <TextBlock Text="Stick:" Foreground="White" VerticalAlignment="Center"/>
+            <ComboBox x:Name="StickSelect" Width="120"/>
+
+            <Button x:Name="SettingsBtn" Content="Settings" Width="90" Click="SettingsBtn_Click"/>
         </StackPanel>
+
 
         <Canvas x:Name="StickCanvas" Grid.Row="1" Background="#2b2b2b" Margin="20">
             <!-- Circle background -->

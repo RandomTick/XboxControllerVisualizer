@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using SharpDX.XInput;
 
@@ -12,11 +14,16 @@ namespace XboxControllerVisualizer
         private Controller activeController;
         private DispatcherTimer timer;
 
+        // Cached brushes driven by settings
+        private SolidColorBrush _bgBrush;
+        private SolidColorBrush _lineBrush;
+        private SolidColorBrush _dotBrush;
+
         public MainWindow()
         {
             InitializeComponent();
 
-            // Setup possible controllers
+            // Setup controllers
             controllers = new Controller[]
             {
                 new Controller(UserIndex.One),
@@ -31,14 +38,69 @@ namespace XboxControllerVisualizer
 
             activeController = controllers[0];
 
-            // Setup timer (60 FPS)
-            timer = new DispatcherTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(16);
+            // Load user settings and apply theme
+            ApplyThemeFromSettings();
+
+            // 60 FPS timer
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
             timer.Tick += UpdateUI;
             timer.Start();
         }
 
-        // Refresh controller list when dropdown opens
+        private void ApplyThemeFromSettings()
+        {
+            var s = Properties.Settings.Default;
+
+            // Parse hex strings to colors with fallbacks
+            Color bg = ParseHexOrFallback(s.BackgroundHex, ColorFromHex("#1e1e1e"));
+            Color line = ParseHexOrFallback(s.LineHex, Colors.Lime);
+            Color dot = ParseHexOrFallback(s.DotHex, Colors.Lime);
+
+            _bgBrush = new SolidColorBrush(bg);
+            _lineBrush = new SolidColorBrush(line);
+            _dotBrush = new SolidColorBrush(dot);
+
+            // Apply to UI elements that care
+            StickCanvas.Background = _bgBrush;
+            CrosshairHorizontal.Stroke = _lineBrush;
+            CrosshairVertical.Stroke = _lineBrush;
+            StickBackground.Stroke = _lineBrush;
+            StickVector.Stroke = _dotBrush;
+            StickDot.Fill = _dotBrush;
+
+            // Optional: also recolor the big circle to match line color (or keep gray)
+            
+        }
+
+        private static Color ParseHexOrFallback(string hex, Color fallback)
+        {
+            try
+            {
+                return ColorFromHex(hex);
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        private static Color ColorFromHex(string hex)
+        {
+            // Supports #RGB, #ARGB, #RRGGBB, #AARRGGBB
+            return (Color)ColorConverter.ConvertFromString(hex);
+        }
+
+        private void SettingsBtn_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new SettingsWindow(); // see section 4
+            dlg.Owner = this;
+            if (dlg.ShowDialog() == true)
+            {
+                // Re-apply after save
+                ApplyThemeFromSettings();
+            }
+        }
+
         private void ControllerSelect_DropDownOpened(object sender, EventArgs e)
         {
             ControllerSelect.Items.Clear();
@@ -49,15 +111,13 @@ namespace XboxControllerVisualizer
                     ControllerSelect.Items.Add($"Controller {i + 1}");
                 }
             }
-
-            if (ControllerSelect.Items.Count > 0)
-            {
-                if (ControllerSelect.SelectedIndex == -1)
-                    ControllerSelect.SelectedIndex = 0;
-            }
-            else
+            if (ControllerSelect.Items.Count == 0)
             {
                 ControllerSelect.Items.Add("No controllers connected");
+                ControllerSelect.SelectedIndex = 0;
+            }
+            else if (ControllerSelect.SelectedIndex < 0)
+            {
                 ControllerSelect.SelectedIndex = 0;
             }
         }
@@ -66,62 +126,56 @@ namespace XboxControllerVisualizer
         {
             if (ControllerSelect.SelectedIndex == -1 || ControllerSelect.SelectedItem.ToString().StartsWith("No"))
             {
-                StickDot.Fill = System.Windows.Media.Brushes.Red;
+                StickDot.Fill = Brushes.Red;
                 StickVector.Visibility = Visibility.Hidden;
                 return;
             }
 
-            // Parse controller index from text ("Controller 1" → 0)
             int index = int.Parse(ControllerSelect.SelectedItem.ToString().Split(' ')[1]) - 1;
             activeController = controllers[index];
 
             if (!activeController.IsConnected)
             {
-                StickDot.Fill = System.Windows.Media.Brushes.Red;
+                StickDot.Fill = Brushes.Red;
                 StickVector.Visibility = Visibility.Hidden;
                 return;
             }
 
             var state = activeController.GetState();
-            float x = 0, y = 0;
-
-            if (StickSelect.SelectedIndex == 0) // Left
+            float x, y;
+            if (StickSelect.SelectedIndex == 0)
             {
                 x = Normalize(state.Gamepad.LeftThumbX);
                 y = Normalize(state.Gamepad.LeftThumbY);
             }
-            else // Right
+            else
             {
                 x = Normalize(state.Gamepad.RightThumbX);
                 y = Normalize(state.Gamepad.RightThumbY);
             }
 
-            // Map (-1..1, -1..1) to circle radius 150 px
-            double centerX = 250;
-            double centerY = 170;
-            double radius = 150;
+            double centerX = 250, centerY = 170, radius = 150;
+            double dotCenterX = centerX + x * radius;
+            double dotCenterY = centerY - y * radius;
 
-            double dotX = centerX + x * radius - StickDot.Width / 2;
-            double dotY = centerY - y * radius - StickDot.Height / 2; // Y inverted
+            Canvas.SetLeft(StickDot, dotCenterX - StickDot.Width / 2);
+            Canvas.SetTop(StickDot, dotCenterY - StickDot.Height / 2);
 
-            Canvas.SetLeft(StickDot, dotX);
-            Canvas.SetTop(StickDot, dotY);
-            StickDot.Fill = System.Windows.Media.Brushes.Lime;
+            // Keep the dot color from settings when connected
+            StickDot.Fill = _dotBrush;
 
-            // Update vector line
+            // Vector line center -> dot
             StickVector.X1 = centerX;
             StickVector.Y1 = centerY;
-            StickVector.X2 = centerX + x * radius;
-            StickVector.Y2 = centerY - y * radius;
+            StickVector.X2 = dotCenterX;
+            StickVector.Y2 = dotCenterY;
+            StickVector.Stroke = _dotBrush;
             StickVector.Visibility = Visibility.Visible;
         }
 
-
         private float Normalize(short value)
         {
-            if (value < 0)
-                return (float)value / 32768f;
-            return (float)value / 32767f;
+            return value < 0 ? (float)value / 32768f : (float)value / 32767f;
         }
     }
 }
