@@ -103,7 +103,23 @@ namespace XboxControllerVisualizer
 
         private void ControllerSelect_DropDownOpened(object sender, EventArgs e)
         {
+            // Remember which controller was selected before we rebuild the list
+            int prevIndex = -1;
+
+            if (ControllerSelect.SelectedItem != null &&
+                !ControllerSelect.SelectedItem.ToString().StartsWith("No"))
+            {
+                // "Controller 1" -> 0
+                var parts = ControllerSelect.SelectedItem.ToString().Split(' ');
+                if (parts.Length == 2 && int.TryParse(parts[1], out int num))
+                {
+                    prevIndex = num - 1;
+                }
+            }
+
             ControllerSelect.Items.Clear();
+
+            // Rebuild the list with only connected controllers
             for (int i = 0; i < controllers.Length; i++)
             {
                 if (controllers[i].IsConnected)
@@ -111,16 +127,29 @@ namespace XboxControllerVisualizer
                     ControllerSelect.Items.Add($"Controller {i + 1}");
                 }
             }
+
+            // No connected controllers → show placeholder
             if (ControllerSelect.Items.Count == 0)
             {
                 ControllerSelect.Items.Add("No controllers connected");
                 ControllerSelect.SelectedIndex = 0;
+                return;
             }
-            else if (ControllerSelect.SelectedIndex < 0)
+
+            // Try to restore previous selection if that controller is still connected
+            if (prevIndex >= 0 && prevIndex < controllers.Length && controllers[prevIndex].IsConnected)
             {
-                ControllerSelect.SelectedIndex = 0;
+                string label = $"Controller {prevIndex + 1}";
+                ControllerSelect.SelectedItem = label;
+            }
+            else
+            {
+                // Previous controller is gone → fall back to first connected one
+                if (ControllerSelect.SelectedIndex < 0)
+                    ControllerSelect.SelectedIndex = 0;
             }
         }
+
 
         private void UpdateUI(object sender, EventArgs e)
         {
